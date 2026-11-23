@@ -17,5 +17,9 @@
   "hosting": "project",
   "access": "browser",
   "install_url": "https://github.com/jsdyer/datasetdiff#linux-companion",
-  "requirements": "Linux and Node.js 24+"
+  "requirements": "Linux and Node.js 24+",
+  "data_info": {
+    "mode": "local",
+    "detail": "Both CSV or GeoJSON files stay in your browser while it matches records by the ID you choose."
+  }
 }

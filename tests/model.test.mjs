@@ -128,3 +128,30 @@ test("distinguishes null property sets and rejects malformed coordinates", () =>
     /Invalid GeoJSON/,
   );
 });
+
+import {checkKey, pairedSnapshot, suggestedKeys} from "../web/model.mjs";
+
+test("TSV quoted headers, multiline values, renamed key, zeroes and compound collisions", () => {
+  const a = parseDataset('id\tlevel\t"name, note"\n01\t1\t"line\n1"\n01\t2\t"hi\tthere"\n1\t2\tb', "sample.tsv");
+  const b = csv('code,level,"name, note"\n01,2,"hi\tthere"\n01,1,"line\n1"\n1,2,c');
+  const mapped = pairedSnapshot(a,b,[["id","code"]]);
+  assert.equal(a.delimiter,"\t");
+  assert.equal(b.delimiter,",");
+  assert.equal(b.fields[0],"code");
+  assert.deepEqual(checkKey(a,mapped,key).issues.map(i=>i.samples.map(r=>r.record)),[[1,2],[1,2]]);
+  const pair = [key,propertyKey("level")];
+  assert.equal(checkKey(a,mapped,pair).matches,3);
+  assert.deepEqual(compare(a,mapped,pair).counts,{added:0,removed:0,changed:1,unchanged:2});
+  const duplicate = {...mapped, rows:[...mapped.rows, mapped.rows[1]]};
+  assert.throws(()=>compare(a,duplicate,pair),/repeats ID/);
+  assert.throws(()=>pairedSnapshot(a,b,[["id","level"]]),/distinct/);
+  assert.equal(suggestedKeys(a,mapped).keys.find(k=>k.value===key).unique,false);
+});
+test("Compound identifiers use lossless tuples in JSON and CSV", () => {
+  const a = csv('id,level,v\n"a,b",c,1\na,"b,c",2');
+  const b = csv('id,level,v\n"a,b",c,2\na,"b,c",3');
+  const report = compare(a,b,[key,propertyKey("level")]);
+  assert.deepEqual(report.changes.map(c=>c.id),[["a,b","c"],["a","b,c"]]);
+  assert.deepEqual(csv(changesCsv(report)).rows.map(r=>JSON.parse(r.fields.record_id)),
+    [["a,b","c"],["a","b,c"]]);
+});

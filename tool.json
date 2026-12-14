@@ -1,10 +1,11 @@
 {
   "id": "datasetdiff",
   "title": "Dataset Diff",
-  "description": "Compare CSV or GeoJSON snapshots by record ID and inspect changes to fields and geometry.",
+  "description": "Compare CSV, TSV or GeoJSON snapshots by one or two key fields and inspect changes to fields and geometry.",
   "category": "explorers",
   "tags": [
     "csv",
+    "tsv",
     "geojson",
     "sqlite",
     "changes",
@@ -20,6 +21,6 @@
   "requirements": "Linux and Node.js 24+",
   "data_info": {
     "mode": "local",
-    "detail": "Both CSV or GeoJSON files stay in your browser while it matches records by the ID you choose."
+    "detail": "Your files stay in the browser. The built-in example links to Nova Scotia’s 2020 and 2023 bridge inspection disclosures."
   }
 }

@@ -433,3 +433,32 @@ footer {
 }
 
 .source-guide { margin: 0 0 1rem; max-width: 78ch; line-height: 1.5; }
+
+#columns, #review, #result-key, .proof-links {
+  line-height: 1.5;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+#columns p, #pairing, #mapped .actions { margin-block: .6rem }
+#headers, #review, #pairing {
+  background: #f3f6ed;
+  padding: .6rem 1rem;
+  border-inline-start: 3px solid #548369;
+  font-size: .92rem;
+}
+#headers { max-height: 13rem; overflow: auto }
+#headers code { white-space: pre-wrap }
+#review details { margin-top: .5rem; padding-bottom: 0 }
+#review summary { margin-bottom: .5rem }
+#review .pair { margin-bottom: .8rem }
+#review.problem { background: #fff0df; border-color: #aa4c27 }
+#review.problem pre { margin-block: .5rem; color: #71351e }
+.proof-links { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .6rem 0 .5rem 20px; }
+.proof-links a { font-weight: 650; font-size: .92rem }
+.proof-links small { flex-basis: 100%; color: #42544b }
+#result-key { color: #42544b }
+@media (max-width: 420px) {
+  #stats { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .options > div { min-width: 0 }
+  #headers, #review, #pairing { padding: .5rem .7rem }
+}

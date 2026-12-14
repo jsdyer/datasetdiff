@@ -1,12 +1,14 @@
 import {
   MAX_BYTES,
   parseDataset,
-  keyOptions,
+  suggestedKeys,
+  pairedSnapshot,
+  checkKey,
   compare,
   changesCsv,
 } from "./model.mjs";
 
-let before, after, report, fileInfo;
+let before, original, after, report, fileInfo, pairs;
 async function load(file) {
   if (file.size > MAX_BYTES)
     throw Error(file.name + " exceeds the 32 MiB per-file limit.");
@@ -27,39 +29,39 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ type, sequence, ...values });
   try {
     if (action === "load") {
-      [before, after] = await Promise.all(data.files.map(load));
+      [before, original] = await Promise.all(data.files.map(load));
       fileInfo = data.files.map((file, index) => ({
         name: file.name,
         ...(data.releases?.[index]
           ? { release: data.releases[index] }
           : { fileModified: new Date(file.lastModified).toISOString() }),
       }));
-      const keys = keyOptions(before, after);
-      const preferred =
-        keys.find(
-          (k) =>
-            k.value === "@id" &&
-            [before, after].every((d) =>
-              d.rows.every((r) => r.id !== undefined),
-            ),
-        ) ??
-        keys.find((k) =>
-          /^(globalid|id|uuid|uid|record[_ ]?id|application[_ ]?id|permit[_ ]?id|fid)$/i.test(
-            k.label,
-          ),
-        );
+    }
+    if (action === "load" || action === "pair") {
+      pairs = data.pairs ?? [];
+      after = pairedSnapshot(before, original, pairs);
+      report = null;
       send("loaded", {
-        keys,
-        preferred: preferred?.value || "",
-        meta: [before, after].map((d, i) => ({
+        ...suggestedKeys(before, after),
+        meta: [before, original].map((d, i) => ({
           ...fileInfo[i],
           format: d.format,
+          delimiter: d.delimiter,
+          fields: d.fields,
           count: d.rows.length,
         })),
       });
+    } else if (action === "check") {
+      send("checked", checkKey(before, after, data.key));
     } else if (action === "compare") {
       report = null;
       report = { ...compare(before, after, data.key), files: fileInfo };
+      if (data.key === "property:record_id" && fileInfo.every(file=>file.release)) {
+        const names = new Map(before.rows.map(({fields}) => [fields.record_id,fields.structure_name]));
+        for (const change of report.changes) change.structure = names.get(change.id);
+      }
+      if (pairs.length) report.headerPairs = pairs;
+      if (before.format === "CSV") report.delimiters = [before.delimiter, original.delimiter];
       send("summary", { counts: report.counts });
     } else if (action === "page") {
       const filtered = report.changes.filter(

@@ -3,6 +3,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -25,7 +26,7 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
                 page = browser.new_page(viewport={"width": 1280, "height": 1000})
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
@@ -35,18 +36,59 @@ def main():
                 page.locator("#results").wait_for()
                 page.get_by_text("1–4 of 4", exact=True).wait_for()
                 page.locator("#kind").select_option("changed")
-                page.get_by_text('"ANN002"', exact=True).click()
-                assert '"2"' in page.locator("details[open]").inner_text()
+                assert '"2"' in page.locator("#entries details[open]").first.inner_text()
+                assert page.locator("#entries .proof-links").count() == 4
+                for bridge in ("ann002","ann003","ann006","ann009"):
+                    url = "https://coolcode.ca/evidencelab/?example="+bridge+"&page=2#proof"
+                    assert page.locator("#entries a[href='"+url+"']").count() == 1
+                assert page.locator("#entries a[href$='#page=3']").count() == 4
+                assert "three rows" in page.locator("#entries").inner_text()
+                assert "Chute Bridge" in page.locator("#entries").inner_text()
+                page.locator("#review summary").click()
+                assert "ANN001" in page.locator("#review details").inner_text()
                 with page.expect_download() as download:
                     page.locator("#json").click()
                 assert download.value.suggested_filename == "dataset-diff.json"
                 page.locator("#old-file").set_input_files({"name":"earlier.csv","mimeType":"text/csv","buffer":b"id,status\n1,open\n1,duplicate"})
                 page.locator("#new-file").set_input_files({"name":"later.csv","mimeType":"text/csv","buffer":b"id,status\n1,closed"})
-                page.locator("#compare").click()
-                page.get_by_text("repeats ID", exact=False).wait_for()
+                page.locator("#review.problem").wait_for()
+                assert "repeats ID" in page.locator("#review").inner_text()
+                assert page.locator("#compare").is_disabled()
+                assert page.locator("#review pre").count() == 2
                 assert not page.locator("#results").is_visible()
                 page.locator("#clear").click()
                 assert page.locator("#compare").is_disabled()
+                page.set_viewport_size({"width": 320, "height": 844})
+                requests = []
+                page.on("request",lambda req: requests.append(req.url))
+                page.locator("#old-file").set_input_files({"name":"mine.tsv","mimeType":"text/tab-separated-values","buffer":b"id\tlevel\tv\nANN002\t1\t3\nANN002\t2\t5"})
+                page.locator("#new-file").set_input_files({"name":"private.csv","mimeType":"text/csv","buffer":b"code,level,v\nANN002,1,2\nANN002,2,5"})
+                page.locator("#pair").click()
+                page.locator("#mapped button").wait_for()
+                page.locator("#key").select_option("property:id")
+                page.locator("#review.problem").wait_for()
+                assert "TSV" in page.locator("#old-meta").inner_text()
+                assert "id" in page.locator("#mapped").inner_text()
+                page.locator("#second").select_option("property:level")
+                page.locator("#compare").click()
+                page.get_by_text("1–1 of 1", exact=True).wait_for()
+                assert page.locator("#entries a").count()==0
+                assert not any("ANN002" in url or "private" in url for url in requests)
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                with page.expect_download() as mapped:
+                    page.locator("#json").click()
+                report = json.loads(Path(mapped.value.path()).read_text())
+                assert report["headerPairs"] == [["id","code"]]
+                assert report["changes"][0]["id"] == ["ANN002","1"]
+                page.locator("#clear").click()
+                for side, year in (("old",2020),("new",2023)):
+                    page.locator("#"+side+"-file").set_input_files(
+                        ROOT / "web/inspections" / f"Annapolis-Level-1-{year}.csv")
+                page.locator("#compare").click()
+                page.get_by_text("1–4 of 4",exact=True).wait_for()
+                assert page.locator("#entries a").count()==0
+                page.locator("#clear").click()
+                page.set_viewport_size({"width":1280, "height":1000})
                 for side, x in (("old", -63), ("new", -64)):
                     feature = {"type": "Feature", "id": "a", "properties": {"name": "Harbour"},
                                "geometry": {"type": "Point", "coordinates": [x, 44]}}
@@ -71,6 +113,9 @@ def main():
                 """)
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), overflow
                 page.screenshot(path=str(screenshots / "mobile.png"), full_page=True)
+                page.set_viewport_size({"width":320, "height":844})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                assert page.locator("#entries .proof-links").count() == 4
                 assert not errors, errors
                 browser.close()
             print("Browser checks passed: CSV, GeoJSON geometry, validation, exports and mobile layout")

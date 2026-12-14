@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="description" content="{{DESCRIPTION}}" />
-    <title>CSV and GeoJSON Change Comparison · CoolCode</title>
+    <title>CSV, TSV and GeoJSON Change Comparison · CoolCode</title>
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.mjs"></script>
   <script defer src="/assets/tool-metrics.js" referrerpolicy="no-referrer"></script>
@@ -29,7 +29,7 @@
         <h1>Dataset Diff<span>.</span></h1>
         <p>
           Put two snapshots side by side. Match records by a stable ID to see
-          what appeared, disappeared, or changed.
+          what appeared, disappeared, or changed. Your files stay in this tab.
         </p>
       </section>
       <section class="panel" aria-labelledby="snapshot-heading">
@@ -38,32 +38,47 @@
           <button type="button" id="bridge-editions">Compare bridge inspections</button>
         </div>
         <p class="source-guide">Load finalised Level 1 ratings for nine Annapolis County bridges in Nova Scotia’s 2020 and 2023 information releases. Match by <strong>record_id</strong> to find the four ratings that changed.
-          <a href="https://openinformation.novascotia.ca/api/views/8psg-54u5/files/d1162ffb-acd0-4911-8983-5074ef4c8bd9?download=true&amp;filename=2020-00906-TIR_PublicPackage.pdf#page=2">2020 release, PDF p. 2</a> · <a href="https://openinformation.novascotia.ca/download/5twe-uvhv/application/pdf#page=3">2023 release, PDF p. 3</a>
+          <a href="./inspections/Annapolis-Level-1-2020.csv" download>2020 CSV</a> · <a href="./inspections/Annapolis-Level-1-2023.csv" download>2023 CSV</a> ·
+          <a href="https://openinformation.novascotia.ca/api/views/8psg-54u5/files/d1162ffb-acd0-4911-8983-5074ef4c8bd9?download=true&amp;filename=2020-00906-TIR_PublicPackage.pdf#page=2">2020 release, PDF p. 2</a> · <a id="later-release" href="https://openinformation.novascotia.ca/download/5twe-uvhv/application/pdf#page=3">2023 release, PDF p. 3</a>
         </p>
         <div class="inputs">
           <label class="drop" id="old-zone"
             ><span class="file-title"
               ><span class="mark">−</span>Earlier snapshot</span
             ><strong id="old-name">Choose or drop a file</strong
-            ><small id="old-meta">CSV or GeoJSON · up to 32 MiB</small
+            ><small id="old-meta">CSV, TSV or GeoJSON · up to 32 MiB</small
             ><input
               id="old-file"
               type="file"
-              accept=".csv,.geojson,.json"
+              accept=".csv,.tsv,.geojson,.json"
               aria-label="Choose earlier snapshot"
           /></label>
           <label class="drop" id="new-zone"
             ><span class="file-title"
               ><span class="mark">+</span>Later snapshot</span
             ><strong id="new-name">Choose or drop a file</strong
-            ><small id="new-meta">CSV or GeoJSON · up to 32 MiB</small
+            ><small id="new-meta">CSV, TSV or GeoJSON · up to 32 MiB</small
             ><input
               id="new-file"
               type="file"
-              accept=".csv,.geojson,.json"
+              accept=".csv,.tsv,.geojson,.json"
               aria-label="Choose later snapshot"
           /></label>
         </div>
+        <section id="columns" hidden aria-labelledby="columns-heading">
+          <h3 id="columns-heading">Check the columns</h3>
+          <div id="headers"></div>
+          <div id="pairing" hidden>
+            <p>Did a column change its name? Pair it here to compare values under the earlier header. Leave unrelated columns separate.</p>
+            <div class="options">
+              <div><label for="left-field">Earlier column</label><select id="left-field"></select></div>
+              <div><label for="right-field">Later column</label><select id="right-field"></select></div>
+              <button id="pair">Pair columns</button>
+            </div>
+            <div id="mapped"></div>
+          </div>
+          <p>Choose a key that identifies the same record over time. A unique value can still change. If an ID repeats, try a second field such as inspection level.</p>
+        </section>
         <div class="options">
           <div>
             <label for="key">Match records by</label
@@ -71,8 +86,15 @@
               <option>Choose two snapshots first</option>
             </select>
           </div>
+          <div id="second-field" hidden>
+            <label for="second">Second key field (optional)</label>
+            <select id="second"></select>
+          </div>
+        </div>
+        <div id="review" hidden></div>
+        <div class="actions">
           <button id="compare" class="primary" disabled>
-            Compare snapshots</button
+            Confirm key and compare</button
           ><button id="clear" class="plain" type="button">Reset</button>
         </div>
         <p role="status" id="status">Your files stay in this browser tab.</p>
@@ -84,13 +106,15 @@
         hidden
       >
         <div class="section-heading">
-          <h2 id="result-heading">Comparison results</h2>
+          <h2 id="result-heading" tabindex="-1">Comparison results</h2>
           <div class="actions">
             <button id="json">Download JSON</button
             ><button id="csv">Download CSV</button>
           </div>
         </div>
         <div id="stats"></div>
+        <p id="result-key"></p>
+        <p id="proof-guide" class="source-guide" hidden>Check each finalised Level 1 row by structure ID. Evidence Lab shows the 2020 original. For 2023, find the same ID on PDF page 3. These ratings are historical.</p>
         <div class="filters">
           <label
             >Show<select id="kind">
@@ -124,7 +148,7 @@
           </p>
           <h3>What counts as a change?</h3>
           <p>
-            CSV values are compared as text, including spaces and leading zeros.
+            CSV and tab-separated values are compared as text, including spaces and leading zeros.
             GeoJSON property types are preserved. Changed coordinates or
             coordinate order count as geometry edits. Object key order and
             record order are ignored. Feature IDs and geometry appear separately
@@ -135,7 +159,7 @@
             The
             <a href="{{SOURCE_URL}}#linux-companion">SQLite companion</a> can
             collect a file or HTTPS feed on a schedule and export comparisons
-            with the same matching rules. The browser keeps no uploaded data
+            using one key field. The browser keeps no uploaded data
             after the tab closes.
           </p>
         </div>

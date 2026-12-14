@@ -3,6 +3,14 @@ const sides = ["old", "new"];
 const chosen = [null, null];
 const releaseSources = new WeakMap();
 const size = 25;
+let pairs = [];
+function selectedKey() {
+  return $("second").value ? [$("key").value, $("second").value] : $("key").value;
+}
+function showProofLinks() {
+  return selectedKey() === "property:record_id" &&
+    chosen.every((file,i) => releaseSources.get(file) === editions[i]);
+}
 let worker,
   sequence = 0,
   start = 0;
@@ -78,8 +86,124 @@ function drawRow(row) {
       ),
     );
   }
+  // A filename or a user-supplied ID is never enough to create a public URL.
+  if (showProofLinks() && /^ANN00[1-9]$/.test(row.id) && row.kind === "changed") {
+    if (row.structure) summary.lastElementChild.append(element("span"," · "+row.structure));
+    const links = element("div", undefined, "proof-links");
+    const source = element("a", "2020 · "+row.id+" in Evidence Lab ↗");
+    source.href = "https://coolcode.ca/evidencelab/?example="+row.id.toLowerCase()+"&page=2#proof";
+    const later = element("a","2023 · PDF page 3 ↗");
+    later.href = $("later-release").href;
+    for (const link of [source,later]) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      links.append(link);
+    }
+    if (row.id === "ANN002")
+      links.append(element("small","Anderson Brook has three rows on page 2. Evidence Lab shows the original page outside its paired directory."));
+    details.append(links);
+    details.open = true;
+  }
   return details;
 }
+function displayColumns(meta) {
+  const [left,right] = meta.map(m => new Set(m.fields));
+  const shared = [...left].filter(name => right.has(name));
+  for (const name of shared) {
+    left.delete(name);
+    right.delete(name);
+  }
+  $("columns").hidden = false;
+  $("pair").disabled = false;
+  const box = $("headers");
+  box.replaceChildren();
+  $("mapped").replaceChildren();
+  for (const pair of pairs) {
+    const [oldName,newName] = pair;
+    left.delete(oldName);
+    right.delete(newName);
+    const remove = element("button","Undo pairing");
+    remove.onclick = () => applyPairs(pairs.filter(p => p !== pair));
+    const line = element("div",undefined,"actions");
+    line.append(element("code",JSON.stringify(oldName)+" ↔ "+JSON.stringify(newName)),remove);
+    $("mapped").append(line);
+  }
+  for (const [label, names] of [["Shared",shared],["Earlier only",[...left]],["Later only",[...right]]]) {
+    if (!names.length) continue;
+    const line = element("p");
+    line.append(element("strong",label+" ("+names.length+")  "),
+      element("code",names.map(name=>JSON.stringify(name)).join(" · ")));
+    box.append(line);
+  }
+  if (meta[0].format === "GeoJSON") box.append(element("p","The top-level feature ID is separate from these properties."));
+  const canPair = left.size && right.size && meta[0].format === "CSV";
+  $("pairing").hidden = !canPair && !pairs.length;
+  $("pair").parentElement.hidden = !canPair;
+  if (canPair) {
+    for (const [id,names] of [["left-field",left],["right-field",right]]) {
+      $(id).replaceChildren();
+      for (const name of names) $(id).add(new Option(name,name));
+    }
+  }
+}
+function applyPairs(next) {
+  pairs = next;
+  for (const button of $("pairing").querySelectorAll("button")) button.disabled = true;
+  $("results").hidden = $("review").hidden = true;
+  $("compare").disabled = $("key").disabled = $("second").disabled = true;
+  ask("pair", {pairs});
+  status("Checking paired columns…");
+}
+$("pair").onclick = () => applyPairs([...pairs,[$("left-field").value,$("right-field").value]]);
+
+function checkSelection() {
+  $("compare").disabled = true;
+  $("results").hidden = $("review").hidden = true;
+  if (!$("key").value) {
+    sequence++;
+    status("Choose a common key or pair differently named columns.");
+    return;
+  }
+  status("Checking the selected key in both snapshots…");
+  ask("check", {key:selectedKey()});
+}
+
+function renderCheck(data) {
+  const review = $("review");
+  review.hidden = false;
+  review.replaceChildren();
+  review.classList.toggle("problem", !!data.issues.length);
+  if (data.issues.length) {
+    for (const issue of data.issues) {
+      review.append(element("strong",issue.message));
+      for (const {record,text} of issue.samples)
+        review.append(element("pre","Record "+record+" · "+text));
+    }
+    status("Resolve the highlighted key issues before comparing.",true);
+    return;
+  }
+  const count = data.matches.toLocaleString();
+  review.append(element("strong", count+" shared "+(data.matches===1 ? "key" : "keys")+" · No duplicates or missing IDs"));
+  if (!data.matches) review.append(element("p","No overlap. All rows will count as added or removed. Check the key and leading zeros."));
+  else {
+    const examples = element("details");
+    examples.append(element("summary","Inspect sample matches"));
+    for (const example of data.examples) {
+      const pair = element("div", undefined, "pair");
+      for (const side of ["earlier","later"]) {
+        const {record,text} = example[side];
+        const box = element("div",undefined,"value");
+        box.append(element("small",side+" record "+record),element("pre",text));
+        pair.append(box);
+      }
+      examples.append(element("strong","ID "+example.id),pair);
+    }
+    review.append(examples);
+  }
+  $("compare").disabled = false;
+  status("Check the paired fields and key before comparing.");
+}
+
 function receive({ data }) {
   if (data.sequence !== sequence) return;
   if (data.type === "error") {
@@ -88,28 +212,41 @@ function receive({ data }) {
     return;
   }
   if (data.type === "loaded") {
+    displayColumns(data.meta);
     const select = $("key");
+    const previous = select.value;
     select.replaceChildren(new Option("Choose a stable ID…", ""));
-    for (const opt of data.keys) select.add(new Option(opt.label, opt.value));
+    $("second").replaceChildren(new Option("Use one field", ""));
+    for (const opt of data.keys) {
+      const suffix = opt.unique === undefined ? "" : opt.unique ? " · unique in both" : " · check values";
+      select.add(new Option(opt.label+suffix, opt.value));
+      $("second").add(new Option(opt.label,opt.value));
+    }
     select.disabled = !data.keys.length;
-    select.value = data.preferred;
-    $("compare").disabled = !select.value;
+    $("second").disabled = false;
+    $("second-field").hidden = data.keys.length < 2;
+    select.value = data.keys.some(k=>k.value===previous) ? previous : data.preferred;
     data.meta.forEach(
       (m, i) =>
         ($(sides[i] + "-meta").textContent =
-          m.format +
+          (m.delimiter === "\t" ? "TSV" : m.format) +
           " · " +
           m.count.toLocaleString() +
           " records · " +
           (m.release ? m.release.title : "file modified " + m.fileModified.slice(0, 10) + " UTC")),
     );
-    status(
-      data.keys.length
-        ? "Check the record ID, then compare the two snapshots."
-        : "No common field names. Choose exports with a shared ID column.",
-    );
+    select.onchange();
+  } else if (data.type === "checked") {
+    renderCheck(data);
   } else if (data.type === "summary") {
     $("results").hidden = false;
+    $("result-heading").focus({preventScroll:true});
+    $("results").scrollIntoView({block:"start"});
+    $("proof-guide").hidden = !showProofLinks();
+    $("result-key").textContent = "Matched by "+[$("key"),$("second")].filter(s=>s.value)
+      .map(s=>s.value==="@id"?"Feature ID":s.value.slice(9)).join(" + ")+
+      (pairs.length ? " · Paired columns use earlier names." : "");
+    $("compare").disabled = false;
     $("stats").replaceChildren(
       ...Object.entries(data.counts).map(([kind, count]) => {
         const box = element("div", undefined, "stat");
@@ -148,6 +285,11 @@ function receive({ data }) {
 }
 function reload() {
   worker?.terminate();
+  pairs = [];
+  for (const id of ["headers","mapped","review","entries","left-field","right-field","second","result-key"])
+    $(id).replaceChildren();
+  $("search").value = "";
+  $("columns").hidden = $("review").hidden = $("second-field").hidden = true;
   sequence++;
   $("results").hidden = true;
   $("key").replaceChildren(new Option("Choose two snapshots first", ""));
@@ -155,7 +297,7 @@ function reload() {
   $("compare").disabled = true;
   sides.forEach((s, i) => {
     $(s + "-name").textContent = chosen[i]?.name || "Choose or drop a file";
-    $(s + "-meta").textContent = "CSV or GeoJSON · up to 32 MiB";
+    $(s + "-meta").textContent = "CSV, TSV or GeoJSON · up to 32 MiB";
   });
   if (!chosen.every(Boolean)) {
     status(
@@ -201,15 +343,17 @@ sides.forEach((s, i) => {
   };
 });
 $("key").onchange = () => {
-  sequence++;
-  $("compare").disabled = !$("key").value;
-  $("results").hidden = true;
-  status("Ready to compare using the selected ID.");
+  for (const option of $("second").options)
+    option.disabled = !!option.value && option.value === $("key").value;
+  if ($("second").value === $("key").value) $("second").value = "";
+  checkSelection();
 };
+$("second").onchange = checkSelection;
 $("compare").onclick = () => {
   $("results").hidden = true;
+  $("compare").disabled = true;
   status("Comparing records…");
-  ask("compare", { key: $("key").value });
+  ask("compare", { key: selectedKey() });
 };
 $("kind").onchange = $("search").oninput = () => {
   start = 0;

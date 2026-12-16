@@ -116,6 +116,32 @@ def main():
                 page.set_viewport_size({"width":320, "height":844})
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert page.locator("#entries .proof-links").count() == 4
+                page.goto(f"http://127.0.0.1:{server.server_port}/example-tool/?example=bike-racks")
+                page.locator("#review").wait_for()
+                assert page.locator("#key").input_value()=="property:ID"
+                assert "4 of 4" in page.inner_text("#review")
+                page.select_option("#key","property:_id")
+                page.locator("#accept-key").wait_for()
+                assert page.is_disabled("#compare")
+                assert "4 of 4" in page.inner_text("#review")
+                page.locator("#accept-key").check()
+                assert page.is_enabled("#compare")
+                page.click("#try-alternative")
+                page.click("#compare")
+                page.wait_for_selector("#toggle-export")
+                assert "3 matched records differ" in page.inner_text("#result-review")
+                assert page.locator("#entries details").count()==4
+                page.click("#toggle-export")
+                page.get_by_text("1–1 of 1",exact=True).wait_for()
+                assert "BP-B" in page.inner_text("#entries")
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                with page.expect_download() as demo_download:
+                    page.click("#json")
+                demo=json.loads(Path(demo_download.value.path()).read_text())
+                assert demo["ignoredExportFields"]==["_id"]
+                assert [x["field"] for x in demo["changes"][0]["fields"]]==["status"]
+                page.click("#toggle-export")
+                page.get_by_text("1–4 of 4",exact=True).wait_for()
                 assert not errors, errors
                 browser.close()
             print("Browser checks passed: CSV, GeoJSON geometry, validation, exports and mobile layout")

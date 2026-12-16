@@ -161,6 +161,18 @@ export function parseDataset(input, name = "") {
   return { format: "CSV", delimiter, fields, rows };
 }
 
+// These columns often describe the export, even when every value is unique.
+// Treat the names as clues only. A publisher can document different semantics.
+export function exportField(name) {
+  return /^(?:_id|object[ _-]?id(?:_\d+)?|(?:ogc_)?fid|row[ _-]?(?:id|num(?:ber)?))$/i.test(name.trim());
+}
+function keyPriority(name) {
+  if (exportField(name)) return 4;
+  if (/^(global[ _-]?id|uuid|guid|asset[ _-]?(?:id|number|no)|record[ _-]?id|application[ _-]?id|permit[ _-]?(?:id|number|no)|facility[ _-]?id)$/i.test(name.trim())) return 0;
+  if (/^(id|uid)$/i.test(name.trim())) return 1;
+  return 3;
+}
+
 export function keyOptions(before, after) {
   if (before.format !== after.format)
     throw Error("Both snapshots must have the same format.");
@@ -171,19 +183,14 @@ export function keyOptions(before, after) {
       (left.has(k) || (before.format === "GeoJSON" && !before.rows.length)) &&
       (right.has(k) || (after.format === "GeoJSON" && !after.rows.length)),
   );
-  const preferred =
-    /^(globalid|id|uid|uuid|record[_ ]?id|application[_ ]?id|objectid|fid)$/i;
-  fields.sort(
-    (a, b) =>
-      Number(preferred.test(b)) - Number(preferred.test(a)) ||
-      a.localeCompare(b),
-  );
-  const options = fields.map((name) => ({
-    value: propertyKey(name),
-    label: name,
-  }));
+  const options = fields.map(name => {
+    const original = after.originalNames?.get(name);
+    const priority = original && exportField(original) ? 4 : keyPriority(name);
+    return { value: propertyKey(name), label: name, priority };
+  });
   if (before.format === "GeoJSON")
-    options.unshift({ value: FEATURE_ID, label: "Feature ID (top-level)" });
+    options.push({ value: FEATURE_ID, label: "Feature ID (top-level)", priority: 2 });
+  options.sort((a,b) => a.priority - b.priority || a.label.localeCompare(b.label));
   return options;
 }
 
@@ -205,7 +212,7 @@ export function pairedSnapshot(before, after, pairs) {
   const rows = after.rows.map(row => ({
     fields: Object.fromEntries(after.fields.map((name,i) => [fields[i], row.fields[name]])),
   }));
-  return { ...after, fields, rows };
+  return { ...after, fields, rows, originalNames: new Map(pairs) };
 }
 
 function sample(row, i) {
@@ -252,7 +259,76 @@ function indexed(data, key, side) {
   return map;
 }
 
-// A shared value is evidence worth reviewing, not proof of a stable identifier.
+function overlap(left, right) {
+  let count = 0;
+  for (const token of left.keys()) if (right.has(token)) count++;
+  return count;
+}
+
+// A distinct value per row only proves uniqueness within one file. Look for a
+// shared, independently unique ID to check the pairs created by a suspect key.
+function assess(before, after, key, left, right) {
+  const parts = Array.isArray(key) ? key : [key];
+  const options = keyOptions(before, after);
+  const generated = options.filter(o => o.priority === 4);
+  const risks = generated.filter(o => parts.includes(o.value));
+  const feature = parts.includes(FEATURE_ID);
+  const review = { matches: overlap(left,right), warnings: [] };
+  if (risks.length) {
+    const names = risks.map(o => o.label).join(" + ");
+    review.warnings.push(names + " can be reassigned when a file is refreshed. A matching row number can point to a different record.");
+  }
+  if (!risks.length && !feature && !generated.length) return review;
+  // Bound optional checks. Indexing the selected key always covers both files.
+  const budget = Math.max(1,Math.min(6,Math.floor(2000000/Math.max(1,left.size+right.size))));
+  const candidates = options.filter(o => !parts.includes(o.value) &&
+    (risks.length || feature ? o.priority < 2 : o.priority === 4));
+  for (const option of candidates.slice(0,budget)) {
+    let first, second;
+    try {
+      first = indexed(before, option.value, "Earlier");
+      second = indexed(after, option.value, "Later");
+    } catch {
+      // Missing values and duplicate labels cannot independently check a pair.
+      continue;
+    }
+    const shared = overlap(first,second);
+    if (!shared) continue;
+    if (risks.length || feature) {
+      let conflicts = 0, example;
+      for (const [token,a] of left) {
+        const b=right.get(token);
+        if (!b) continue;
+        const prev=a.row.fields[option.label], next=b.row.fields[option.label];
+        if (prev === next) continue;
+        conflicts++;
+        example ??= { key:a.id, earlier:prev, later:next };
+      }
+      if (conflicts) {
+        review.conflict = { field:option.label, conflicts, example };
+        review.warnings.push(conflicts.toLocaleString("en-CA") + " of " + review.matches.toLocaleString("en-CA") +
+          " matched pairs have different values in " + option.label + ".");
+      }
+      if (risks.length || conflicts || shared>review.matches) {
+        review.alternative = { value:option.value, field:option.label, matches:shared };
+        break;
+      }
+    } else if (parts.length===1 && options.some(o=>o.value===parts[0] && o.priority<2)) {
+      let conflicts=0;
+      const field=parts[0].slice(9);
+      for (const [token,a] of first) {
+        const b=second.get(token);
+        if (b && a.row.fields[field] !== b.row.fields[field]) conflicts++;
+      }
+      if (conflicts) {
+        review.contrast = { field:option.label, matches:shared, conflicts, selected:field };
+        if (option.label.toLowerCase()==="_id") break;
+      }
+    }
+  }
+  return review;
+}
+
 export function checkKey(before, after, key) {
   const issues = [];
   const maps = [before,after].map((data, i) => {
@@ -265,32 +341,35 @@ export function checkKey(before, after, key) {
   if (issues.length) return {issues};
   const [left,right] = maps;
   const examples = [];
-  let matches = 0;
   for (const [token,a] of left) {
     const b = right.get(token);
     if (!b) continue;
-    matches++;
-    if (examples.length < 2)
-      examples.push({id:token.slice(0,140), earlier:sample(a.row,a.i), later:sample(b.row,b.i)});
+    examples.push({id:token.slice(0,140), earlier:sample(a.row,a.i), later:sample(b.row,b.i)});
+    if (examples.length === 2) break;
   }
-  return {issues, matches, examples};
+  return {issues, examples, ...assess(before,after,key,left,right)};
 }
 
 export function suggestedKeys(before, after) {
   const keys = keyOptions(before,after);
-  // Bound automatic scans of wide or sparse inputs. Every chosen key is
-  // checked independently in full before comparison.
   let budget = 4000000;
   const cost = Math.max(1,before.rows.length + after.rows.length);
   const next = keys.map((option,i) => {
     if (i >= 64 || (i > 0 && budget < cost)) return option;
     budget -= cost;
-    const check = checkKey(before,after,option.value);
-    return { ...option, unique: !check.issues.length };
+    try {
+      const a=indexed(before,option.value,"Earlier"), b=indexed(after,option.value,"Later");
+      return {...option,unique:true,matches:overlap(a,b)};
+    } catch {
+      return {...option,unique:false};
+    }
   });
-  const preferred = next.find(k => k.unique !== false &&
-    (k.value === FEATURE_ID || /^(globalid|id|uid|uuid|record[_ ]?id|application[_ ]?id|objectid|fid)$/i.test(k.label)))
-    ?? next[0];
+  // Don't promote an export column or an untested field. Leave the user a
+  // choice when only generated IDs are available or no likely ID overlaps.
+  const candidates = next.filter(k=>k.unique && k.priority<3 && k.matches);
+  candidates.sort((a,b)=>a.priority-b.priority || b.matches-a.matches);
+  const preferred = candidates[0] ?? next.find(k=>k.priority<3 && k.unique===false)
+    ?? next.find(k=>k.priority===3 && k.unique && k.matches && !next.some(t=>t.priority===4));
   return {keys:next, preferred:preferred?.value ?? ""};
 }
 
@@ -344,11 +423,16 @@ function recordChanges(a, b) {
   return out;
 }
 
-export function compare(before, after, key) {
+export function compare(before, after, key, {ignoreExportIds = false} = {}) {
   if (before.format !== after.format)
     throw Error("Both snapshots must have the same format.");
   const old = indexed(before, key, "Earlier"),
     current = indexed(after, key, "Later");
+  const review = assess(before, after, key, old, current);
+  const keyParts = Array.isArray(key) ? key : [key];
+  const exportFields = new Set(keyOptions(before,after)
+    .filter(o=>o.priority===4 && !keyParts.includes(o.value)).map(o=>o.label));
+  let exportOnly = 0;
   const counts = { added: 0, removed: 0, changed: 0, unchanged: 0 };
   const changes = [];
   for (const [token, item] of old) {
@@ -358,7 +442,12 @@ export function compare(before, after, key) {
       changes.push({ kind: "removed", id: item.id, before: item.row });
       continue;
     }
-    const fields = recordChanges(item.row, next.row);
+    let fields = recordChanges(item.row, next.row);
+    if (fields.length && exportFields.size) {
+      const substantive = fields.filter(f=>f.scope!=="property" || !exportFields.has(f.field));
+      if (!substantive.length) exportOnly++;
+      if (ignoreExportIds) fields = substantive;
+    }
     if (fields.length) {
       counts.changed++;
       changes.push({ kind: "changed", id: item.id, fields });
@@ -373,6 +462,10 @@ export function compare(before, after, key) {
   return {
     format: before.format,
     key,
+    keyReview: review,
+    exportOnly,
+    exportFields: [...exportFields],
+    ignoredExportFields: ignoreExportIds ? [...exportFields] : [],
     earlierRecords: old.size,
     laterRecords: current.size,
     counts,

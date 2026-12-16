@@ -4,6 +4,11 @@ const chosen = [null, null];
 const releaseSources = new WeakMap();
 const size = 25;
 let pairs = [];
+const fmt = n => n.toLocaleString("en-CA");
+function short(value) {
+  const text = JSON.stringify(value);
+  return text.length > 85 ? text.slice(0,85)+"…" : text;
+}
 function selectedKey() {
   return $("second").value ? [$("key").value, $("second").value] : $("key").value;
 }
@@ -172,7 +177,7 @@ function renderCheck(data) {
   const review = $("review");
   review.hidden = false;
   review.replaceChildren();
-  review.classList.toggle("problem", !!data.issues.length);
+  review.classList.toggle("problem", !!data.issues.length || !!data.warnings?.length);
   if (data.issues.length) {
     for (const issue of data.issues) {
       review.append(element("strong",issue.message));
@@ -182,8 +187,37 @@ function renderCheck(data) {
     status("Resolve the highlighted key issues before comparing.",true);
     return;
   }
-  const count = data.matches.toLocaleString();
-  review.append(element("strong", count+" shared "+(data.matches===1 ? "key" : "keys")+" · No duplicates or missing IDs"));
+  const caution = data.warnings.length > 0;
+  if (caution) {
+    review.append(element("strong","These matches need a closer look"));
+    for (const text of data.warnings) review.append(element("p",text));
+    if (data.conflict) {
+      const {field,example} = data.conflict;
+      review.append(element("p","For key "+short(example.key)+", "+field+" went from "+
+        short(example.earlier)+" to "+short(example.later)+"."));
+    }
+  } else {
+    review.append(element("strong",fmt(data.matches)+" shared "+(data.matches===1 ? "key" : "keys")+" · No duplicates or missing IDs"));
+  }
+  if (data.alternative) {
+    const {value,field,matches} = data.alternative;
+    const use = element("button","Check "+field+" instead");
+    use.type="button";
+    use.id="try-alternative";
+    use.onclick=()=>{
+      $("key").value=value;
+      $("second").value="";
+      $("key").onchange();
+      $("key").focus();
+    };
+    review.append(element("p",field+" is unique in each file and matches "+fmt(matches)+
+      " rows. Check that the publisher keeps it with the same record."),use);
+  }
+  if (data.contrast) {
+    const {field,selected,conflicts,matches}=data.contrast;
+    review.append(element("p","If you used "+field+" instead, "+fmt(conflicts)+" of "+
+      fmt(matches)+" matched pairs would have different "+selected+" values."));
+  }
   if (!data.matches) review.append(element("p","No overlap. All rows will count as added or removed. Check the key and leading zeros."));
   else {
     const examples = element("details");
@@ -200,8 +234,21 @@ function renderCheck(data) {
     }
     review.append(examples);
   }
-  $("compare").disabled = false;
-  status("Check the paired fields and key before comparing.");
+  $("compare").disabled = caution;
+  if (caution) {
+    const ack = element("input");
+    ack.type = "checkbox";
+    ack.id = "accept-key";
+    const label = element("label",undefined,"accept-key");
+    label.append(ack," I’ve checked this key and want to use it anyway.");
+    review.append(label);
+    ack.onchange=()=>{
+      $("compare").disabled = !ack.checked;
+      $("results").hidden = true;
+      if (!ack.checked) sequence++;
+    };
+  }
+  status(caution ? "Check the key warning before comparing." : "Check the paired fields and key before comparing.");
 }
 
 function receive({ data }) {
@@ -218,7 +265,8 @@ function receive({ data }) {
     select.replaceChildren(new Option("Choose a stable ID…", ""));
     $("second").replaceChildren(new Option("Use one field", ""));
     for (const opt of data.keys) {
-      const suffix = opt.unique === undefined ? "" : opt.unique ? " · unique in both" : " · check values";
+      const suffix = opt.priority===4 ? " · may be renumbered" :
+        opt.unique === undefined ? "" : opt.unique ? " · unique in both" : " · check values";
       select.add(new Option(opt.label+suffix, opt.value));
       $("second").add(new Option(opt.label,opt.value));
     }
@@ -247,6 +295,26 @@ function receive({ data }) {
       .map(s=>s.value==="@id"?"Feature ID":s.value.slice(9)).join(" + ")+
       (pairs.length ? " · Paired columns use earlier names." : "");
     $("compare").disabled = false;
+    const box=$("result-review");
+    box.replaceChildren();
+    const fields=data.exportFields.join(", ");
+    const ignored=data.ignoredExportFields.length>0;
+    for (const warning of data.keyReview.warnings) box.append(element("p",warning,"error"));
+    if (data.exportFields.length) {
+      if (data.exportOnly) {
+        const note = fmt(data.exportOnly)+(data.exportOnly===1 ? " matched record differs" : " matched records differ")+
+          " only in these fields — "+fields+".";
+        box.append(element("strong",note));
+      }
+      box.append(element("p",ignored ?
+        "Changes to "+fields+" on matched records are excluded from these results and downloads." :
+        "Changes to "+fields+" are included. These numbers can change on export."));
+      const toggle=element("button",ignored ? "Include all fields" : "Exclude changes to "+fields);
+      toggle.id="toggle-export";
+      toggle.onclick=()=>runComparison(!ignored);
+      box.append(toggle);
+    }
+    box.hidden=!box.childElementCount;
     $("stats").replaceChildren(
       ...Object.entries(data.counts).map(([kind, count]) => {
         const box = element("div", undefined, "stat");
@@ -349,12 +417,13 @@ $("key").onchange = () => {
   checkSelection();
 };
 $("second").onchange = checkSelection;
-$("compare").onclick = () => {
+$("compare").onclick = () => runComparison(false);
+function runComparison(ignoreExportIds) {
   $("results").hidden = true;
   $("compare").disabled = true;
   status("Comparing records…");
-  ask("compare", { key: selectedKey() });
-};
+  ask("compare", { key: selectedKey(), ignoreExportIds });
+}
 $("kind").onchange = $("search").oninput = () => {
   start = 0;
   page();
@@ -373,6 +442,22 @@ $("clear").onclick = () => {
   chosen.fill(null);
   sides.forEach((s) => ($(s + "-file").value = ""));
   reload();
+};
+// Local, fictional teaching example. No third-party code or saved downloads.
+$("parking-demo").onclick = () => {
+  const sample = [
+    "1,BP-A,Open\n2,BP-B,Open\n3,BP-C,Open\n4,BP-D,Closed",
+    "1,BP-B,Closed\n2,BP-C,Open\n3,BP-D,Closed\n4,BP-A,Open",
+  ];
+  sides.forEach((side,i)=>{
+    $(side+"-file").value="";
+    const file=new File(["_id,ID,status\n"+sample[i]],"bike-racks-"+(i+1)+".csv",{type:"text/csv"});
+    chosen[i]=file;
+    releaseSources.set(file,{title:"Fictional bike rack example"});
+  });
+  reload();
+  $("columns").hidden=false;
+  $("columns").scrollIntoView({block:"start"});
 };
 const editions = [
   { year: 2020, title: "2020-00906-TIR, PDF page 2", url: "https://openinformation.novascotia.ca/d/8psg-54u5" },
@@ -402,3 +487,5 @@ $("bridge-editions").onclick = async () => {
     button.disabled = false;
   }
 };
+
+if (new URLSearchParams(location.search).get("example")==="bike-racks") $("parking-demo").click();

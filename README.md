@@ -5,7 +5,7 @@
 Choose an earlier and a later CSV, TSV or GeoJSON file, then select a stable record ID. Inspect added, removed and changed records, expand the before/after values and download JSON or a flat CSV. The built-in comparison opens two small CSVs drawn from the original Nova Scotia bridge-inspection disclosures. The extracts contain the same nine structures, ANN001–ANN009, from the first Annapolis page in each release. They retain each finalised Level 1 overall rating. Download the [2020 extract](web/inspections/Annapolis-Level-1-2020.csv) and [2023 extract](web/inspections/Annapolis-Level-1-2023.csv), or read [the 2020 release, PDF p. 2](https://openinformation.novascotia.ca/api/views/8psg-54u5/files/d1162ffb-acd0-4911-8983-5074ef4c8bd9?download=true&filename=2020-00906-TIR_PublicPackage.pdf#page=2) and [the 2023 release, PDF p. 3](https://openinformation.novascotia.ca/download/5twe-uvhv/application/pdf#page=3). Province of Nova Scotia, Transportation and Infrastructure Renewal and Public Works. The browser processes files locally in a worker and keeps no user data between visits. It requires no account or installation.
 
 <!-- coolcode:guide -->
-Load the bridge inspections. Check the four shared columns, then confirm record_id. Four of nine Annapolis County bridges changed Level 1 rating. Follow ANN006 to Chute Bridge in Evidence Lab, or inspect all three ANN002 rows on the original page before comparing the 2020 and 2023 values.
+Try the fictional bike rack example. Matching by _id pairs each rack with a different one. Switch to ID and exclude row number changes to see the one status change. You can also load the bridge inspections and confirm record_id. Four of nine Annapolis County bridges changed Level 1 rating. Follow ANN006 to Chute Bridge in Evidence Lab, or inspect all three ANN002 rows on the original page before comparing the 2020 and 2023 values.
 <!-- /coolcode:guide -->
 
 With the **Compare bridge inspections** button, choose **record_id** alone. Each changed row links to the matching [2020 disclosure](https://coolcode.ca/evidencelab/?example=ann006&page=2#proof) and the separate 2023 release. Eight structures match the paired Evidence Lab directory. [ANN002](https://coolcode.ca/evidencelab/?example=ann002&page=2#proof) has three rows and opens at the original PDF page instead. Match StructureID and the finalised Level 1 row for each edition. Anderson Brook’s OverallRating went from 3 to 2. These two disclosures do not establish present condition. Private files never generate source links, even with the same filenames and IDs.
@@ -22,6 +22,14 @@ To refresh the fixed example, check the originals and update both CSV extracts, 
 - The browser labels the local file modification date separately from publisher dates. The JSON report holds file names and modification times, IDs, record-level additions/removals, before/after field values, feature metadata and counts. The change CSV contains one line per edited field or added/removed record. An empty before/after CSV cell indicates an absent value. JSON null appears as `null`. The CSV prefixes spreadsheet formula-like cells with an apostrophe. Use JSON when exact unescaped keys matter.
 - Each input may contain up to 32 MiB of UTF-8 text. Selecting the same file twice is valid. Empty CSV exports must retain their header, and an empty GeoJSON snapshot must contain an empty features array.
 - A change records what differed between two retrieved snapshots. The observation times indicate when the collector retrieved a version. The publisher may supply its own event dates, survey dates or coverage periods.
+
+## Check the identity of a row
+
+Try the [bike rack example](https://coolcode.ca/datasetdiff/?example=bike-racks). It uses four fictional records to demonstrate a problem that can occur with feeds such as [Toronto bicycle parking](https://open.toronto.ca/dataset/street-furniture-bicycle-parking/). The [CKAN datastore](https://github.com/ckan/ckan/blob/master/ckanext/datastore/backend/postgres.py) generates a row number called `_id`. It can be reassigned on reload. A shared number alone cannot establish that a rack stayed the same.
+
+The tool prefers explicit ID fields and flags likely export identifiers such as `_id`, `OBJECTID` and `FID`. It checks another complete unique ID when available, reports conflicting pairs and asks for confirmation before a risky comparison. Optional checks examine up to six alternative columns within a row budget. Always confirm the publisher’s key definition. A second ID can also be reassigned.
+
+All field changes count by default. The results show how many matches differ only in the listed export IDs. Excluding those fields applies to edits on matched rows in the counts and both downloads. Added and removed records stay intact. JSON includes the key review and the list of excluded fields. CSV contains the selected changes only.
 
 ## Linux companion
 
@@ -49,6 +57,8 @@ datasetdiff diff --db permits.sqlite --name permits --from 1 --to 2 --format csv
 ```
 
 Use an HTTPS download URL as `--source` to fetch an agency's export. Use `--feature-id` in place of `--key` to match GeoJSON's top-level feature IDs. The collector validates the keys before writing. Each series retains its source, format and key. Choose a new series name when any of these changes.
+
+The CLI reports suspect identifiers on standard error. JSON includes the key review. To exclude changes to recognized export IDs on matched rows, add `--ignore-export-ids` to `diff`. The command prints the excluded field names on standard error.
 
 SQLite stores compressed original bytes and a SHA-256 digest per distinct body. Consecutive identical downloads update the last-check timestamp. A return to an earlier version creates a new observation referencing the existing body. Invalid downloads or duplicate keys leave history intact. Collection uses one short-lived process and a write transaction per run. Concurrent collectors sharing a database wait up to 60 seconds and may be retried.
 

@@ -155,3 +155,51 @@ test("Compound identifiers use lossless tuples in JSON and CSV", () => {
   assert.deepEqual(csv(changesCsv(report)).rows.map(r=>JSON.parse(r.fields.record_id)),
     [["a,b","c"],["a","b,c"]]);
 });
+
+test("unique row numbers can perfectly overlap while pairing different assets", () => {
+  const a=csv('_id,OBJECTID,ID,status\n1,7,BP-A,open\n2,8,BP-B,open\n3,9,BP-C,open');
+  const b=csv('_id,OBJECTID,ID,status\n1,8,BP-B,closed\n2,7,BP-A,open\n3,10,BP-C,open');
+  const asset=propertyKey("ID"), row=propertyKey("_id");
+  assert.equal(suggestedKeys(a,b).preferred,asset);
+  const check=checkKey(a,b,row);
+  assert.equal(check.matches,3);
+  assert.equal(check.conflict.conflicts,2);
+  assert.deepEqual(check.conflict.example,{key:"1",earlier:"BP-A",later:"BP-B"});
+  assert.equal(check.alternative.value,asset);
+  assert.equal(checkKey(a,b,asset).contrast.conflicts,2);
+  assert.equal(checkKey(a,b,[row,asset]).warnings.length,1);
+  const report=compare(a,b,asset);
+  assert.equal(report.exportOnly,2);
+  assert.equal(report.counts.changed,3);
+  const filtered=compare(a,b,asset,{ignoreExportIds:true});
+  assert.deepEqual(filtered.counts,{added:0,removed:0,changed:1,unchanged:2});
+  assert.deepEqual(filtered.changes.map(c=>c.id),["BP-B"]);
+  assert.deepEqual(filtered.changes[0].fields.map(f=>f.field),["status"]);
+  assert.deepEqual(new Set(filtered.ignoredExportFields),new Set(["_id","OBJECTID"]));
+  assert.equal(changesCsv(filtered).includes('"OBJECTID"'),false);
+});
+test("avoid recommending generated keys even alone, renamed, or in GeoJSON",()=>{
+  for(const field of ["_id","OBJECTID","FID","ROW_NUMBER","OGC_FID"]) {
+    const a=csv(field+",label\n1,A\n2,B");
+    assert.equal(suggestedKeys(a,a).preferred,"");
+    assert.ok(checkKey(a,a,propertyKey(field)).warnings.length);
+  }
+  const a=csv("ID\n1\n2");
+  const b=pairedSnapshot(a,csv("_id\n1\n2"),[["ID","_id"]]);
+  assert.equal(suggestedKeys(a,b).preferred,"");
+  assert.ok(checkKey(a,b,propertyKey("ID")).warnings.length);
+  const x=geo([feature(1,{asset_id:"A"}),feature(2,{asset_id:"B"})]);
+  const y=geo([feature(2,{asset_id:"A"}),feature(1,{asset_id:"B"})]);
+  assert.equal(suggestedKeys(x,y).preferred,propertyKey("asset_id"));
+  assert.equal(checkKey(x,y,FEATURE_ID).conflict.conflicts,2);
+  assert.equal(compare(x,y,propertyKey("asset_id"),{ignoreExportIds:true}).counts.changed,2);
+});
+test("never suppress additions, removals, or unrelated values",()=>{
+  const a=csv("ID,_id,site\nA,1,one\nB,2,two"),b=csv("ID,_id,site\nB,1,two\nC,2,three");
+  const r=compare(a,b,propertyKey("ID"),{ignoreExportIds:true});
+  assert.deepEqual(r.counts,{added:1,removed:1,changed:0,unchanged:1});
+  assert.equal(r.changes[0].before.fields._id,"1");
+  assert.equal(r.changes[1].after.fields._id,"2");
+  const duplicate=csv("ID,_id\nA,1\nA,2");
+  assert.equal(checkKey(duplicate,duplicate,propertyKey("_id")).alternative,undefined);
+});

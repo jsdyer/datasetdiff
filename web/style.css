@@ -462,3 +462,13 @@ footer {
   .options > div { min-width: 0 }
   #headers, #review, #pairing { padding: .5rem .7rem }
 }
+
+.demo { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin-bottom:1.25rem; border-block:1px solid var(--line); padding-block:.9rem }
+.demo p { margin:0; font-size:.9rem; line-height:1.5; flex:1 1 28rem }
+#columns { scroll-margin-top:1rem }
+#review p,#result-review p { margin-block:.46rem }
+#result-review { background:#f4f6ee; padding:.9rem 1rem; line-height:1.5; margin:1rem 0; border-left:3px solid var(--green);overflow-wrap:anywhere }
+#result-review .error { color:#872b10; font-weight:650 }
+.accept-key { display:block; padding:.5rem 0; font-weight:600; cursor:pointer }
+.accept-key input { width:1.12rem; height:1.12rem; vertical-align:middle; accent-color:var(--green) }
+#review button, #result-review button { overflow-wrap:anywhere }

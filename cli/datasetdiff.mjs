@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   FEATURE_ID,
+  exportField,
   MAX_BYTES,
   compare,
   changesCsv,
@@ -19,7 +20,7 @@ const usage = `Dataset Diff • local SQLite snapshot companion
   datasetdiff collect --db PATH --name SERIES --source FILE_OR_HTTPS --key COLUMN
   datasetdiff collect --db PATH --name SERIES --source FILE_OR_HTTPS --feature-id
   datasetdiff history --db PATH --name SERIES
-  datasetdiff diff --db PATH --name SERIES [--from ID --to ID] [--format json|csv]
+  datasetdiff diff --db PATH --name SERIES [--from ID --to ID] [--format json|csv] [--ignore-export-ids]
 Omit the two snapshot IDs to compare the latest two distinct snapshots.`;
 
 async function readSource(source) {
@@ -107,6 +108,8 @@ async function collect(db, o) {
     const bytes = await readSource(source);
     const parsed = parseDataset(decode(bytes), source);
     validateKey(parsed, key);
+    if (o.key && exportField(o.key))
+      console.error("Warning: this key may be renumbered on export. Check the publisher’s stable record ID.");
     if (stored && stored.format !== parsed.format)
       throw Error("The source format changed. Use a new series name.");
     const digest = createHash("sha256").update(bytes).digest("hex"),
@@ -196,7 +199,7 @@ function show(db, command, o) {
     parseDataset(decode(gunzipSync(s.compressed)), series.source),
   );
   const report = {
-    ...compare(datasets[0], datasets[1], series.key_spec),
+    ...compare(datasets[0], datasets[1], series.key_spec, {ignoreExportIds:o["ignore-export-ids"]}),
     series: o.name,
     snapshots: snapshots.map(({ id, collected, digest }) => ({
       id,
@@ -204,6 +207,10 @@ function show(db, command, o) {
       digest,
     })),
   };
+  for (const warning of report.keyReview.warnings) console.error("Warning:", warning);
+  if (report.exportOnly) console.error(report.exportOnly+" matched records differ only in export IDs.");
+  if (report.ignoredExportFields.length)
+    console.error("Excluded on matched records:",JSON.stringify(report.ignoredExportFields));
   if (o.format === "csv") process.stdout.write(changesCsv(report));
   else console.log(JSON.stringify(report, null, 2));
 }
@@ -221,6 +228,7 @@ async function main() {
     ]),
   );
   options["feature-id"] = { type: "boolean" };
+  if (command === "diff") options["ignore-export-ids"] = { type:"boolean" };
   const { values: o } = parseArgs({ args, options });
   if (!o.db || !o.name?.trim()) throw Error("Specify --db and --name.");
   if (o.format && !["json", "csv"].includes(o.format))

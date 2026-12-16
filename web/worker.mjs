@@ -55,14 +55,15 @@ self.onmessage = async ({ data }) => {
       send("checked", checkKey(before, after, data.key));
     } else if (action === "compare") {
       report = null;
-      report = { ...compare(before, after, data.key), files: fileInfo };
+      report = { ...compare(before, after, data.key, {ignoreExportIds:data.ignoreExportIds}), files: fileInfo };
       if (data.key === "property:record_id" && fileInfo.every(file=>file.release)) {
         const names = new Map(before.rows.map(({fields}) => [fields.record_id,fields.structure_name]));
         for (const change of report.changes) change.structure = names.get(change.id);
       }
       if (pairs.length) report.headerPairs = pairs;
       if (before.format === "CSV") report.delimiters = [before.delimiter, original.delimiter];
-      send("summary", { counts: report.counts });
+      const { counts, exportOnly, exportFields, ignoredExportFields, keyReview } = report;
+      send("summary", { counts, exportOnly, exportFields, ignoredExportFields, keyReview });
     } else if (action === "page") {
       const filtered = report.changes.filter(
         (c) =>

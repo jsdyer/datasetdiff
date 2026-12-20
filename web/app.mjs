@@ -4,6 +4,31 @@ const chosen = [null, null];
 const releaseSources = new WeakMap();
 const size = 25;
 let pairs = [];
+let editColumns = [];
+let jumpAfterPage = false;
+let identical = false;
+function activeField() {
+  return $("field-filter").value ? editColumns[Number($("field-filter").value)] : null;
+}
+function updateExpand() {
+  const rows = [...$("entries").children];
+  $("toggle-rows").hidden = !rows.length;
+  $("toggle-rows").textContent = rows.every(d => d.open) ? "Collapse page" : "Expand page";
+}
+function showColumns(hint) {
+  $("exercise").textContent = hint;
+  $("exercise").hidden = false;
+  $("columns").hidden = false;
+  $("columns-heading").focus({preventScroll:true});
+  $("columns").scrollIntoView({block:"start"});
+}
+$("toggle-rows").onclick = () => {
+  const rows = [...$("entries").children];
+  const open = rows.some(d => !d.open);
+  for (const d of rows) d.open = open;
+  updateExpand();
+};
+$("entries").addEventListener("toggle", updateExpand, true);
 const fmt = n => n.toLocaleString("en-CA");
 function short(value) {
   const text = JSON.stringify(value);
@@ -32,13 +57,21 @@ function status(text, error = false) {
 function ask(action, values = {}) {
   worker.postMessage({ action, sequence: ++sequence, ...values });
 }
-function page() {
+function page(jump = false) {
+  jumpAfterPage = jump;
+  $("clear-filters").hidden = $("kind").value === "all" && !$("search").value;
+  for (const button of $("stats").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.kind === $("kind").value));
+  }
+  $("entries").setAttribute("aria-busy", "true");
+  $("csv").disabled = $("json").disabled = $("toggle-rows").disabled = true;
   $("prev").disabled = $("next").disabled = true;
   ask("page", {
     start,
     limit: size,
     search: $("search").value.trim(),
     kind: $("kind").value,
+    field: activeField(),
   });
 }
 function cell(label, present, value) {
@@ -66,6 +99,11 @@ function drawRow(row) {
   if (row.fields) {
     for (const f of row.fields) {
       const box = element("div", undefined, "field");
+      const selected = activeField();
+      if (selected && selected.scope === f.scope && selected.field === f.field) {
+        box.classList.add("highlight");
+        details.open = true;
+      }
       const pair = element("div", undefined, "pair");
       pair.append(
         cell("Earlier", Object.hasOwn(f, "before"), f.before),
@@ -315,9 +353,28 @@ function receive({ data }) {
       box.append(toggle);
     }
     box.hidden=!box.childElementCount;
+    editColumns = data.edited;
+    identical = !(data.counts.changed || data.counts.removed || data.counts.added);
+    const filter = $("field-filter");
+    filter.replaceChildren(new Option("Any field", ""));
+    editColumns.forEach(({scope, field, count}, index) => {
+      const label = (scope === "feature" ? "Feature · " : "") + field;
+      filter.add(new Option(label + " (" + fmt(count) + ")", String(index)));
+    });
+    $("field-control").hidden = !editColumns.length;
     $("stats").replaceChildren(
       ...Object.entries(data.counts).map(([kind, count]) => {
-        const box = element("div", undefined, "stat");
+        const button = kind !== "unchanged";
+        const box = element(button ? "button" : "div", undefined, "stat " + kind);
+        if (button) {
+          box.type = "button";
+          box.dataset.kind = kind;
+          box.setAttribute("aria-controls", "entries");
+          box.onclick = () => {
+            $("kind").value = $("kind").value === kind ? "all" : kind;
+            $("kind").onchange();
+          };
+        }
         box.append(
           element("strong", count.toLocaleString()),
           element("small", kind),
@@ -332,6 +389,17 @@ function receive({ data }) {
     status("Comparison complete. Both files were processed locally.");
   } else if (data.type === "page") {
     $("entries").replaceChildren(...data.rows.map(drawRow));
+    $("entries").setAttribute("aria-busy", "false");
+    $("csv").disabled = $("json").disabled = $("toggle-rows").disabled = false;
+    $("no-edits").hidden = data.total > 0;
+    $("no-edits").textContent = identical
+      ? "No differences under the current comparison settings."
+      : "No changes match these filters. Clear filters to see all changes.";
+    updateExpand();
+    if (jumpAfterPage && data.total) {
+      $("entries").firstElementChild.querySelector("summary").focus({preventScroll:true});
+      $("entries").scrollIntoView({block:"start"});
+    }
     $("range").textContent = data.total
       ? start +
         1 +
@@ -354,6 +422,12 @@ function receive({ data }) {
 function reload() {
   worker?.terminate();
   pairs = [];
+  $("exercise").hidden = true;
+  editColumns = [];
+  $("field-filter").replaceChildren();
+  $("stats").replaceChildren();
+  $("result-review").replaceChildren();
+  $("swap").hidden = !chosen.every(Boolean) || chosen.some(f => releaseSources.has(f));
   for (const id of ["headers","mapped","review","entries","left-field","right-field","second","result-key"])
     $(id).replaceChildren();
   $("search").value = "";
@@ -364,6 +438,7 @@ function reload() {
   $("key").disabled = true;
   $("compare").disabled = true;
   sides.forEach((s, i) => {
+    $(s + "-zone").classList.toggle("chosen", !!chosen[i]);
     $(s + "-name").textContent = chosen[i]?.name || "Choose or drop a file";
     $(s + "-meta").textContent = "CSV, TSV or GeoJSON · up to 32 MiB";
   });
@@ -405,11 +480,18 @@ sides.forEach((s, i) => {
     e.preventDefault();
     zone.classList.remove("drag");
     if (e.dataTransfer.files.length === 1) {
+      input.value = "";
       chosen[i] = e.dataTransfer.files[0];
       reload();
     } else status("Drop one file in each snapshot slot.", true);
   };
 });
+$("swap").onclick = () => {
+  sides.forEach(s => $(s + "-file").value = "");
+  chosen.reverse();
+  reload();
+  status("Swapped snapshots. Recheck any column pairs and keys.");
+};
 $("key").onchange = () => {
   for (const option of $("second").options)
     option.disabled = !!option.value && option.value === $("key").value;
@@ -424,17 +506,32 @@ function runComparison(ignoreExportIds) {
   status("Comparing records…");
   ask("compare", { key: selectedKey(), ignoreExportIds });
 }
-$("kind").onchange = $("search").oninput = () => {
+function filterRows() {
   start = 0;
   page();
+}
+$("search").oninput = filterRows;
+$("kind").onchange = () => {
+  if ($("kind").value !== "changed") $("field-filter").value = "";
+  filterRows();
+};
+$("field-filter").onchange = () => {
+  if (activeField()) $("kind").value = "changed";
+  filterRows();
+};
+$("clear-filters").onclick = () => {
+  $("search").value = $("field-filter").value = "";
+  $("kind").value = "all";
+  filterRows();
+  $("kind").focus();
 };
 $("prev").onclick = () => {
   start = Math.max(0, start - size);
-  page();
+  page(true);
 };
 $("next").onclick = () => {
   start += size;
-  page();
+  page(true);
 };
 for (const format of ["csv", "json"])
   $(format).onclick = () => ask("export", { format });
@@ -456,8 +553,7 @@ $("parking-demo").onclick = () => {
     releaseSources.set(file,{title:"Fictional bike rack example"});
   });
   reload();
-  $("columns").hidden=false;
-  $("columns").scrollIntoView({block:"start"});
+  showColumns("Four fictional bike racks moved to new rows. Match on ID, then exclude changes to _id to find the one status change.");
 };
 const editions = [
   { year: 2020, title: "2020-00906-TIR, PDF page 2", url: "https://openinformation.novascotia.ca/d/8psg-54u5" },
@@ -479,8 +575,10 @@ $("bridge-editions").onclick = async () => {
       return file;
     }));
     if (sequence !== ticket) return;
+    sides.forEach(s => $(s + "-file").value = "");
     chosen.splice(0, chosen.length, ...files);
     reload();
+    showColumns("Match the nine Annapolis County bridges by record_id. Look for changed Level 1 ratings between the 2020 and 2023 releases.");
   } catch (error) {
     if (sequence === ticket) status(error.message, true);
   } finally {

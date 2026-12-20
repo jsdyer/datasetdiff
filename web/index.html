@@ -25,26 +25,20 @@
     </header>
     <main>
       <section class="intro">
-        <div class="kicker">Public data / Change tracking</div>
-        <h1>Dataset Diff<span>.</span></h1>
-        <p>
-          Put two snapshots side by side. Match records by a stable ID to see
-          what appeared, disappeared, or changed. Your files stay in this tab.
-        </p>
+        <div class="prologue">
+          <div class="kicker">CSV / TSV / GeoJSON</div>
+          <h1>Dataset <span>Diff</span></h1>
+          <p>Match two snapshots by record ID to find additions, removals and edits. Your files stay in this tab.</p>
+        </div>
+        <button type="button" id="parking-demo" aria-describedby="demo-note">
+          <span class="diagram" aria-hidden="true"></span>
+          <span>Try the row number trap <span aria-hidden="true">↗</span></span>
+        </button>
       </section>
-      <section class="panel" aria-labelledby="snapshot-heading">
+      <section class="panel setup" aria-labelledby="snapshot-heading">
         <div class="section-heading">
           <h2 id="snapshot-heading">Compare snapshots</h2>
-          <button type="button" id="bridge-editions">Compare bridge inspections</button>
-        </div>
-        <p class="source-guide">Load finalised Level 1 ratings for nine Annapolis County bridges in Nova Scotia’s 2020 and 2023 information releases. Match by <strong>record_id</strong> to find the four ratings that changed.
-          <a href="./inspections/Annapolis-Level-1-2020.csv" download>2020 CSV</a> · <a href="./inspections/Annapolis-Level-1-2023.csv" download>2023 CSV</a> ·
-          <a href="https://openinformation.novascotia.ca/api/views/8psg-54u5/files/d1162ffb-acd0-4911-8983-5074ef4c8bd9?download=true&amp;filename=2020-00906-TIR_PublicPackage.pdf#page=2">2020 release, PDF p. 2</a> · <a id="later-release" href="https://openinformation.novascotia.ca/download/5twe-uvhv/application/pdf#page=3">2023 release, PDF p. 3</a>
-        </p>
-        <div class="demo">
-          <button id="parking-demo" type="button">Try the row number trap</button>
-          <p>Four fictional bike racks, two exports. Find the one rack whose status changed even though every row number changed.
-            <a href="https://open.toronto.ca/dataset/street-furniture-bicycle-parking/">See Toronto’s actual bicycle parking data ↗</a></p>
+          <button type="button" id="swap" hidden>⇄ Swap files</button>
         </div>
         <div class="inputs">
           <label class="drop" id="old-zone"
@@ -56,7 +50,7 @@
               id="old-file"
               type="file"
               accept=".csv,.tsv,.geojson,.json"
-              aria-label="Choose earlier snapshot"
+              aria-label="Choose earlier snapshot" aria-describedby="old-name old-meta"
           /></label>
           <label class="drop" id="new-zone"
             ><span class="file-title"
@@ -67,11 +61,24 @@
               id="new-file"
               type="file"
               accept=".csv,.tsv,.geojson,.json"
-              aria-label="Choose later snapshot"
+              aria-label="Choose later snapshot" aria-describedby="new-name new-meta"
           /></label>
         </div>
+        <div class="examples">
+          <button type="button" id="bridge-editions">Compare bridge inspections</button>
+          <details id="example-notes">
+            <summary>About the examples and sources</summary>
+            <p id="demo-note">Four fictional bike racks, two exports. Find the one rack whose status changed even though every row number changed.
+              <a href="https://open.toronto.ca/dataset/street-furniture-bicycle-parking/">See Toronto’s actual bicycle parking data ↗</a></p>
+            <p class="source-guide">Load finalised Level 1 ratings for nine Annapolis County bridges in Nova Scotia’s 2020 and 2023 information releases. Match by <strong>record_id</strong> to find the four ratings that changed.
+          <a href="./inspections/Annapolis-Level-1-2020.csv" download>2020 CSV</a> · <a href="./inspections/Annapolis-Level-1-2023.csv" download>2023 CSV</a> ·
+          <a href="https://openinformation.novascotia.ca/api/views/8psg-54u5/files/d1162ffb-acd0-4911-8983-5074ef4c8bd9?download=true&amp;filename=2020-00906-TIR_PublicPackage.pdf#page=2">2020 release, PDF p. 2</a> · <a id="later-release" href="https://openinformation.novascotia.ca/download/5twe-uvhv/application/pdf#page=3">2023 release, PDF p. 3</a>
+        </p>
+          </details>
+        </div>
         <section id="columns" hidden aria-labelledby="columns-heading">
-          <h3 id="columns-heading">Check the columns</h3>
+          <h3 id="columns-heading" tabindex="-1">Check the columns</h3>
+          <p id="exercise" hidden></p>
           <div id="headers"></div>
           <div id="pairing" hidden>
             <p>Did a column change its name? Pair it here to compare values under the earlier header. Leave unrelated columns separate.</p>
@@ -118,6 +125,7 @@
           </div>
         </div>
         <div id="stats"></div>
+        <p class="note">Select an added, removed or changed count to filter the list. Downloads include the full comparison with any export ID exclusions.</p>
         <p id="result-key"></p>
         <div id="result-review" hidden></div>
         <p id="proof-guide" class="source-guide" hidden>Check each finalised Level 1 row by structure ID. Evidence Lab shows the 2020 original. For 2023, find the same ID on PDF page 3. These ratings are historical.</p>
@@ -129,6 +137,8 @@
               <option value="removed">Removed</option>
               <option value="changed">Changed</option>
             </select></label
+          ><label id="field-control"
+            >Changed field<select id="field-filter"><option value="">Any field</option></select></label
           ><label
             >Find record ID<input
               id="search"
@@ -136,7 +146,13 @@
               placeholder="Search identifiers"
           /></label>
         </div>
-        <div id="entries"></div>
+        <div class="list-tools">
+          <button id="clear-filters" type="button" hidden>Clear filters</button>
+          <button id="toggle-rows" type="button">Expand page</button>
+          <a href="#columns">Review key ↑</a>
+        </div>
+        <p id="no-edits" hidden></p>
+        <div id="entries" tabindex="-1"></div>
         <div class="paging">
           <button id="prev">Previous</button
           ><span id="range" aria-live="polite"></span

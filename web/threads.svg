@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 188">
+  <title>Fictional rack IDs in the two bike rack exports</title>
+  <desc>The earlier order is BP-A, BP-B, BP-C, BP-D. Each ID moves to a new row. The later order is BP-B, BP-C, BP-D, BP-A.</desc>
+  <defs>
+    <pattern width="14" height="14" id="grid" patternUnits="userSpaceOnUse">
+      <circle cx="7" cy="7" r="1" fill="#41575e"/>
+    </pattern>
+    <g id="tab">
+      <rect width="92" height="29" rx="5" fill="#142931" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="9" y="9" width="10" height="11" rx="2" fill="currentColor"/>
+      <circle cx="92" cy="14.5" r="5" fill="currentColor"/>
+    </g>
+  </defs>
+  <rect x="99" y="17" width="195" height="171" fill="url(#grid)"/>
+  <g font-family="ui-monospace, monospace" font-size="12" font-weight="600" fill="#c1d5d9" letter-spacing="1">
+    <text x="7" y="13">EARLIER</text><text x="291" y="13">LATER</text>
+  </g>
+  <g fill="none" stroke-width="4">
+    <path d="M98 83 C171 83 191 43 294 43" stroke="#ff956d"/>
+    <path d="M98 123 C195 123 190 83 294 83" stroke="#52d1f0"/>
+    <path d="M98 163 C193 163 201 123 294 123" stroke="#dab3ff"/>
+    <path d="M98 43 C198 43 192 163 294 163" stroke="#142931" stroke-width="10"/>
+    <path d="M98 43 C198 43 192 163 294 163" stroke="#d7fa69"/>
+  </g>
+  <g transform="translate(6 28.5)">
+    <use href="#tab" color="#d7fa69"/><use y="40" href="#tab" color="#ff956d"/>
+    <use y="80" href="#tab" color="#52d1f0"/><use y="120" href="#tab" color="#dab3ff"/>
+  </g>
+  <g transform="translate(386 28.5) scale(-1 1)">
+    <use href="#tab" color="#ff956d"/><use y="40" href="#tab" color="#52d1f0"/>
+    <use y="80" href="#tab" color="#dab3ff"/><use y="120" href="#tab" color="#d7fa69"/>
+  </g>
+  <g font-family="ui-monospace, monospace" font-size="16" fill="#f8faff" font-weight="600">
+    <text x="38" y="49">BP-A</text><text x="38" y="89">BP-B</text>
+    <text x="38" y="129">BP-C</text><text x="38" y="169">BP-D</text>
+    <text x="313" y="49">BP-B</text><text x="313" y="89">BP-C</text>
+    <text x="313" y="129">BP-D</text><text x="313" y="169">BP-A</text>
+  </g>
+</svg>

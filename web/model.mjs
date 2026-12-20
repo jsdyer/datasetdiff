@@ -505,3 +505,26 @@ export function changesCsv(report) {
   };
   return rows.map((row) => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
+
+// Keep feature members separate from properties even when the names coincide.
+export function editedFields(changes) {
+  const fields = new Map();
+  for (const row of changes) {
+    if (row.kind !== "changed") continue;
+    for (const {scope, field} of row.fields) {
+      const key = JSON.stringify([scope, field]);
+      if (!fields.has(key)) fields.set(key, {scope, field, count:0});
+      fields.get(key).count++;
+    }
+  }
+  return [...fields.values()].sort((a,b) => b.count - a.count || a.field.localeCompare(b.field));
+}
+
+export function filterChanges(changes, {kind, search, field}) {
+  const term = search.trim().toLowerCase();
+  return changes.filter(row =>
+    (kind === "all" || row.kind === kind) &&
+    (!term || String(row.id).toLowerCase().includes(term)) &&
+    (!field || row.fields?.some(f => f.scope === field.scope && f.field === field.field))
+  );
+}

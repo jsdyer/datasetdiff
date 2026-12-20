@@ -7,7 +7,7 @@ import os
 import shutil
 import tempfile
 import threading
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,6 +35,15 @@ def main():
                 page.locator("#compare").click()
                 page.locator("#results").wait_for()
                 page.get_by_text("1–4 of 4", exact=True).wait_for()
+                assert page.locator("#swap").is_hidden()
+                page.locator("#stats .added").click()
+                expect(page.locator("#no-edits")).to_contain_text("No changes match")
+                page.locator("#clear-filters").click()
+                expect(page.locator("#range")).to_have_text("1–4 of 4")
+                page.locator("#toggle-rows").click()
+                expect(page.locator("#entries details[open]")).to_have_count(0)
+                page.locator("#toggle-rows").click()
+                expect(page.locator("#entries details[open]")).to_have_count(4)
                 page.locator("#kind").select_option("changed")
                 assert '"2"' in page.locator("#entries details[open]").first.inner_text()
                 assert page.locator("#entries .proof-links").count() == 4
@@ -63,6 +72,10 @@ def main():
                 page.on("request",lambda req: requests.append(req.url))
                 page.locator("#old-file").set_input_files({"name":"mine.tsv","mimeType":"text/tab-separated-values","buffer":b"id\tlevel\tv\nANN002\t1\t3\nANN002\t2\t5"})
                 page.locator("#new-file").set_input_files({"name":"private.csv","mimeType":"text/csv","buffer":b"code,level,v\nANN002,1,2\nANN002,2,5"})
+                page.locator("#swap").click()
+                expect(page.locator("#new-name")).to_have_text("mine.tsv")
+                page.locator("#swap").click()
+                expect(page.locator("#old-name")).to_have_text("mine.tsv")
                 page.locator("#pair").click()
                 page.locator("#mapped button").wait_for()
                 page.locator("#key").select_option("property:id")
@@ -131,6 +144,13 @@ def main():
                 page.wait_for_selector("#toggle-export")
                 assert "3 matched records differ" in page.inner_text("#result-review")
                 assert page.locator("#entries details").count()==4
+                page.locator("#field-filter").select_option(label="status (1)")
+                expect(page.locator("#range")).to_have_text("1–1 of 1")
+                expect(page.locator("#entries details[open] .highlight")).to_contain_text("status")
+                assert page.locator("#kind").input_value()=="changed"
+                with page.expect_download() as all_records:
+                    page.click("#json")
+                assert len(json.loads(Path(all_records.value.path()).read_text())["changes"]) == 4
                 page.click("#toggle-export")
                 page.get_by_text("1–1 of 1",exact=True).wait_for()
                 assert "BP-B" in page.inner_text("#entries")
@@ -142,6 +162,16 @@ def main():
                 assert [x["field"] for x in demo["changes"][0]["fields"]]==["status"]
                 page.click("#toggle-export")
                 page.get_by_text("1–4 of 4",exact=True).wait_for()
+                page.click("#clear")
+                page.locator("#old-file").set_input_files({"name":"old.csv","mimeType":"text/csv","buffer":b"id,status"})
+                rows = "id,status" + "".join(f"\n{i},new" for i in range(30))
+                page.locator("#new-file").set_input_files({"name":"new.csv","mimeType":"text/csv","buffer":rows.encode()})
+                page.locator("#key").select_option("property:id")
+                page.click("#compare")
+                expect(page.locator("#range")).to_have_text("1–25 of 30")
+                page.click("#next")
+                expect(page.locator("#range")).to_have_text("26–30 of 30")
+                expect(page.locator("#entries summary").first).to_be_focused()
                 assert not errors, errors
                 browser.close()
             print("Browser checks passed: CSV, GeoJSON geometry, validation, exports and mobile layout")

@@ -76,3 +76,18 @@ Use private filesystem permissions for snapshots containing personal or unpublis
 ## Develop
 
 Run `node --test tests/*.test.mjs`, `python3 -m unittest discover -s tests -v`, then `python3 scripts/build.py`. Then run `python3 tests/browser_smoke.py` with Playwright and Chromium installed, optionally setting `CHROMIUM_PATH`. The static browser tool is written to `dist/`. GitHub Actions also checks file selection, downloads, validation and responsive layout in Chromium before publishing main to GitHub Pages.
+
+## Review a comparison
+
+With two local files selected, **Swap files** reverses their order and starts
+the key and column checks again. The fixed examples retain their original order.
+
+Use an **Added**, **Removed** or **Changed** count to focus the list, or click it
+again for all changes. **Changed field** shows how many matched records changed
+in each field across the comparison. Selecting one opens the matching records
+and highlights that field alongside any other edits. **Find record ID** narrows
+the list further. **Expand page** and **Collapse page** affect only the current
+page of up to 25 changes. **Clear filters** keeps the loaded files and keys.
+
+List filters leave both downloads intact. The separate choice to exclude
+changes to export IDs still applies to the results and both downloads.

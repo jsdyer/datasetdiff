@@ -203,3 +203,33 @@ test("never suppress additions, removals, or unrelated values",()=>{
   const duplicate=csv("ID,_id\nA,1\nA,2");
   assert.equal(checkKey(duplicate,duplicate,propertyKey("_id")).alternative,undefined);
 });
+
+import {editedFields, filterChanges} from "../web/model.mjs";
+
+test("field counts and combinations filter matched edits without changing the report", () => {
+  const a = csv("ID,status,year\nA,open,2020\nB,closed,2020\nC,open,2020");
+  const b = csv("ID,status,year\nA,open,2021\nB,open,2021\nD,open,2021");
+  const report = compare(a, b, propertyKey("ID"));
+  const fields = editedFields(report.changes);
+  assert.deepEqual(fields, [
+    {scope:"property",field:"year",count:2},
+    {scope:"property",field:"status",count:1},
+  ]);
+  const first = filterChanges(report.changes, {kind:"all",search:" b ",field:fields[0]});
+  assert.deepEqual(first.map(x=>x.id),["B"]);
+  assert.equal(first[0].fields.length,2);
+  assert.equal(filterChanges(report.changes, {kind:"added",search:"",field:fields[1]}).length,0);
+  assert.equal(report.changes.length,4);
+});
+
+test("distinguish property names from GeoJSON feature members, even for geometry", () => {
+  const changes = [
+    {id:0, kind:"changed", fields:[{scope:"feature",field:"geometry"}]},
+    {id:1, kind:"changed", fields:[{scope:"property",field:"geometry"}]},
+  ];
+  const fields = editedFields(changes);
+  assert.equal(fields.length,2);
+  const field = fields.find(f=>f.scope==="feature");
+  assert.deepEqual(filterChanges(changes, {kind:"changed", search:"",field}).map(row=>row.id), [0]);
+  assert.deepEqual(editedFields([]), []);
+});

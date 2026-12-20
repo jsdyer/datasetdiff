@@ -6,6 +6,8 @@ import {
   checkKey,
   compare,
   changesCsv,
+  editedFields,
+  filterChanges,
 } from "./model.mjs";
 
 let before, original, after, report, fileInfo, pairs;
@@ -63,13 +65,9 @@ self.onmessage = async ({ data }) => {
       if (pairs.length) report.headerPairs = pairs;
       if (before.format === "CSV") report.delimiters = [before.delimiter, original.delimiter];
       const { counts, exportOnly, exportFields, ignoredExportFields, keyReview } = report;
-      send("summary", { counts, exportOnly, exportFields, ignoredExportFields, keyReview });
+      send("summary", { edited: editedFields(report.changes), counts, exportOnly, exportFields, ignoredExportFields, keyReview });
     } else if (action === "page") {
-      const filtered = report.changes.filter(
-        (c) =>
-          (data.kind === "all" || c.kind === data.kind) &&
-          String(c.id).toLowerCase().includes(data.search.toLowerCase()),
-      );
+      const filtered = filterChanges(report.changes, data);
       send("page", {
         rows: filtered.slice(data.start, data.start + data.limit),
         total: filtered.length,
